@@ -121,20 +121,25 @@ jobs:
             Rscript scripts/update.R out/ --mode "$MODE"
           fi
           Rscript scripts/notes.R out/
+      # scripts/publish.R uploads each file under a temporary name, checks it, deletes the
+      # old asset and renames the upload, so a failed call never leaves the release
+      # without the database the next daily run starts from.
       - name: Publish to the "current" release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           if ! gh release view current >/dev/null 2>&1; then
             gh release create current --title "CRAN Subjects (rolling)" \
               --notes-file out/release-notes.md --latest
           fi
-          gh release upload current out/cran-subjects.db out/manifest.json --clobber
+          Rscript scripts/publish.R out
           gh release edit current --notes-file out/release-notes.md
       - name: Keep the month's snapshot release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           # Each month keeps its last state, so any month can be restored.
@@ -144,7 +149,7 @@ jobs:
             gh release create "$month" --title "CRAN Subjects $(date -u +%Y-%m)" \
               --notes-file out/release-notes.md --latest=false
           fi
-          gh release upload "$month" out/cran-subjects.db out/manifest.json out/classifications.json --clobber
+          Rscript scripts/publish.R out "$month" cran-subjects.db manifest.json classifications.json
           gh release edit "$month" --notes-file out/release-notes.md
 
   keepalive:

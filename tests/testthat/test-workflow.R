@@ -89,5 +89,21 @@ test_that("every publish also keeps the month's snapshot release", {
   expect_match(snap, "snapshot-$(date -u +%Y-%m)", fixed = TRUE)
   expect_match(snap, "cp classifications/subjects.json out/classifications.json", fixed = TRUE)
   expect_match(snap, "--latest=false", fixed = TRUE)
-  expect_match(snap, "out/cran-subjects.db out/manifest.json out/classifications.json --clobber", fixed = TRUE)
+  expect_match(snap, 'Rscript scripts/publish.R out "$month" cran-subjects.db manifest.json classifications.json',
+               fixed = TRUE)
+})
+
+# `gh release upload --clobber` deletes every old asset before it uploads, so one failed call on
+# 2026-11-25 left the current release without the database the next daily run starts from.
+test_that("no release asset is deleted before its replacement is on the release", {
+  txt <- workflow_text()
+  expect_false(grepl("--clobber", txt, fixed = TRUE))
+  expect_false(grepl("gh release upload", txt, fixed = TRUE))
+  for (step in c("Publish to the \"current\" release", "Keep the month's snapshot release")) {
+    block <- workflow_step(txt, step)
+    expect_match(block, "Rscript scripts/publish.R out", fixed = TRUE, info = step)
+    expect_match(block, "GH_REPO: ${{ github.repository }}", fixed = TRUE, info = step)
+  }
+  current <- workflow_step(txt, "Publish to the \"current\" release")
+  expect_match(current, "\n          Rscript scripts/publish.R out\n", fixed = TRUE)
 })
