@@ -832,8 +832,30 @@ gh_run <- function(args) {
   list(status = if (is.null(status)) 0L else as.integer(status), output = paste(out, collapse = "\n"))
 }
 
+# Whether the `current` release exists. A run that took a failed request for "no
+# release" would start over and publish over the history. gh is no help there: it
+# prints "release not found" also when only its first request failed. So the HTTP
+# status decides: 200 is yes, and 404 is no unless gh knows the release as a
+# draft. Anything else is asked again and then stops the run. `gh` takes the
+# arguments and returns list(status, output).
+gh_release_exists <- function(gh, repo = PUBLISH_REPO, tries = 3L, wait = 3) {
+  for (i in seq_len(tries)) {
+    r <- gh(c("api", "-i", sprintf("repos/%s/releases/tags/current", repo)))
+    code <- regmatches(r$output, regexpr("(?<=^HTTP/\\d\\.\\d )\\d{3}", r$output, perl = TRUE))
+    if (identical(code, "200")) return(TRUE)
+    if (identical(code, "404")) {
+      v <- gh(c("release", "view", "current", "--repo", repo))
+      if (identical(v$status, 0L)) return(TRUE)
+      if (any(grepl("release not found", v$output, fixed = TRUE))) return(FALSE)
+    }
+    if (i < tries) Sys.sleep(wait * i)
+  }
+  stop("could not tell whether the current release exists: gh exited ", r$status, ": ",
+       paste(utils::tail(r$output, 2L), collapse = " "), call. = FALSE)
+}
+
 # The real fetchers. A previous state that exists but cannot be fetched stops the run.
-default_io <- function(args, gh = gh_run) {
+default_io <- function(args, gh = gh_run, wait = 3) {
   need <- function(path, what) {
     if (!file.exists(path) || is.na(file.size(path)) || file.size(path) == 0) {
       stop(what, " is missing or empty: ", path, call. = FALSE)
@@ -856,11 +878,7 @@ default_io <- function(args, gh = gh_run) {
     fetch_previous = function(dir) {
       if (identical(args$previous, "none")) return(NULL)
       if (!is.null(args$previous)) return(need(args$previous, "previous state"))
-      v <- gh(c("release", "view", "current", "--repo", PUBLISH_REPO))
-      if (v$status != 0L) {
-        if (grepl("release not found", v$output, ignore.case = TRUE)) return(NULL)
-        stop("could not look up the current release of ", PUBLISH_REPO, ": ", v$output, call. = FALSE)
-      }
+      if (!gh_release_exists(gh, wait = wait)) return(NULL)
       r <- gh(c("release", "download", "current", "--repo", PUBLISH_REPO, "--pattern", DB_FILENAME,
                 "--dir", shQuote(dir), "--clobber"))
       if (r$status != 0L) stop("could not download ", DB_FILENAME, " from the current release: ", r$output, call. = FALSE)
