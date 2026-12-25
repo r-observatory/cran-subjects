@@ -13,6 +13,10 @@ gh release download current \
 ```
 
 ```r
+download.file(
+  "https://github.com/r-observatory/cran-subjects/releases/download/current/cran-subjects.db",
+  "cran-subjects.db", mode = "wb"
+)
 library(RSQLite)
 con <- dbConnect(SQLite(), "cran-subjects.db")
 
@@ -36,7 +40,12 @@ dbGetQuery(con, "
 
 ```python
 import sqlite3
+import urllib.request
 
+urllib.request.urlretrieve(
+    "https://github.com/r-observatory/cran-subjects/releases/download/current/cran-subjects.db",
+    "cran-subjects.db",
+)
 con = sqlite3.connect("cran-subjects.db")
 
 # Collections and how many members each has
@@ -51,16 +60,31 @@ for row in con.execute("""
     print(row)
 ```
 
+The database is about 9 MB and not compressed. For CRAN's data together with the other R Observatory sources, use [r-observatory/data](https://github.com/r-observatory/data) or the site, [observe.rstats.dev](https://observe.rstats.dev).
+
+## What to know before you use it
+
+- Use only subjects whose `status` is `named` or `judged`. The `held` ones wait for a classification, and the `retired` ones are kept for their `redirect_to`, the `subject_id` that took over.
+- `subject_members` keeps former members. For the members now, use `"left" IS NULL`.
+- `size` counts the current members for which the subject is the main one (`is_primary = 1`). A count of all current members is higher, since a package can be in more than one subject.
+- Not every package is in a subject: 24,975 of the 26,197 on CRAN were in a published one on 2026-12-24.
+- The names, descriptions and grouping come from a program and from language models, not from the packages' authors. The classifications in use are from 21 and 22 October 2026.
+- `first_seen` begins on 2026-10-21, when this pipeline started, and says nothing about the age of a subject or package.
+
+## Updates
+
+A run starts every day at 05:30 UTC, places new packages and replaces the files on `current` a few minutes later. The weekly run, which clusters again, is due on Mondays at 03:00 UTC but GitHub often starts it hours late. To see how fresh the data is, read `generated_at` in [manifest.json](https://github.com/r-observatory/cran-subjects/releases/download/current/manifest.json).
+
 ## Output
 
-`cran-subjects.db` and `manifest.json` are published on the rolling `current` release. The manifest carries `db_filename`, `db_bytes`, `db_sha256`, `tables` and `complete`. Each month's last state is also kept on a `snapshot-YYYY-MM` release, with a copy of that month's classifications as `classifications.json`, so any month can be restored.
+`cran-subjects.db` and `manifest.json` are published on the rolling `current` release. The manifest carries `generated_at`, `db_filename`, `db_bytes`, `db_sha256`, `tables` and `complete`. Each month's last state is also kept on a `snapshot-YYYY-MM` release, with a copy of that month's classifications as `classifications.json`, so any month can be restored.
 
-- `subjects` - one row per subject: `subject_id`, `slug`, `name`, `description`, `status`, `held_reason`, `named_by`, `named_at`, `classification_at`, `first_seen`, `last_seen`, `redirect_to`, `size`. The status is `held`, `named`, `judged` or `retired`, and only `named` and `judged` rows are published. A slug never changes once published, and a retired subject keeps its row with `redirect_to` pointing at the subject that took most of its members.
-- `subject_members` - one row per package in a subject: `subject_id`, `package`, `is_core`, `is_primary`, `reason_kind`, `reason_value`, `joined`, `left`. A package can sit in more than one subject, and `is_primary` marks its main one. `reason_kind` and `reason_value` hold the plain fact behind the placement. Former members are kept with a `left` date.
+- `subjects` - one row per subject (key `subject_id`): `subject_id`, `slug`, `name`, `description`, `status`, `held_reason`, `named_by`, `named_at`, `classification_at`, `first_seen`, `last_seen`, `redirect_to`, `size`. The status is `held`, `named`, `judged` or `retired`, and only `named` and `judged` rows are published. A slug never changes once published, and a retired subject keeps its row with `redirect_to` pointing at the subject that took most of its members.
+- `subject_members` - one row per package in a subject (key `subject_id`, `package`): `subject_id`, `package`, `is_core`, `is_primary`, `reason_kind`, `reason_value`, `joined`, `left`. A package can sit in more than one subject, and `is_primary` marks its main one. `reason_kind` and `reason_value` hold the plain fact behind the placement. Former members are kept with a `left` date.
 - `subject_name_basis` - the packages a subject's name was written from: `subject_id`, `package`.
 - `subject_task_views` - the task views that overlap a subject: `subject_id`, `view`, `in_common`.
-- `collections` - one row per collection: `collection_id`, `slug`, `kind`, `package`, `github_owner`, `title`, `description`, `maintainer`, `first_seen`, `last_seen`, `status`. The kind is `package` or `organization`, and the status is `active` or `gone`.
-- `collection_members` - the packages that count as members: `collection_id`, `package`, `tier`, `attached`. The tier is `installed` for packages the collection package installs and `organization` for the other CRAN packages of its GitHub organization.
+- `collections` - one row per collection (key `collection_id`): `collection_id`, `slug`, `kind`, `package`, `github_owner`, `title`, `description`, `maintainer`, `first_seen`, `last_seen`, `status`. The kind is `package` or `organization`, and the status is `active` or `gone`.
+- `collection_members` - the packages that count as members (key `collection_id`, `package`): `collection_id`, `package`, `tier`, `attached`. The tier is `installed` for packages the collection package installs and `organization` for the other CRAN packages of its GitHub organization.
 - `collection_mentions` - packages that name a collection without being members: `collection_id`, `package`, `source`.
 - `seen_packages` - the first day each package was seen: `package`, `first_seen`.
 - `pipeline_runs` - one row per run: `run_at`, `mode`, `n_packages`, `n_subjects_published`, `n_held`, `n_named_calls`, `n_collections`.
