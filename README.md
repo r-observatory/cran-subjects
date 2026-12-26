@@ -64,7 +64,7 @@ The database is about 9 MB and not compressed. For CRAN's data together with the
 
 ## What to know before you use it
 
-- Use only subjects whose `status` is `named` or `judged`. The `held` ones wait for a classification, and the `retired` ones are kept for their `redirect_to`, the `subject_id` that took over.
+- Use only subjects whose `status` is `named` or `judged`. The `held` ones are set aside; `held_reason` says why. The `retired` ones are kept for their `redirect_to`, the `subject_id` that took over.
 - `subject_members` keeps former members. For the members now, use `"left" IS NULL`.
 - `size` counts the current members for which the subject is the main one (`is_primary = 1`). A count of all current members is higher, since a package can be in more than one subject.
 - Not every package is in a subject: 24,975 of the 26,197 on CRAN were in a published one on 2026-12-24.
