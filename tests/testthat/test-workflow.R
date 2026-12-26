@@ -139,21 +139,23 @@ test_that("an upload that fails leaves the old database on the release and fails
 })
 
 # A snapshot is written every day of its month, and never again after. What the run of the last day
-# left undone there is for the run of the 1st to finish.
-test_that("the snapshot step first finishes what the run of the day before left undone", {
+# left undone there is for the runs of the week after to finish.
+test_that("the snapshot step finishes what an earlier run left undone, in the month before as well", {
   root <- subjects_checkout()
   dir.create(file.path(root, "bin"))
   writeLines(c("#!/bin/sh",
-               "case \"$*\" in *yesterday*) day=2026-11-30 ;; *) day=2026-12-01 ;; esac",
+               "case \"$*\" in *'7 days ago'*) day=2026-11-27 ;; *) day=2026-12-04 ;; esac",
                "echo \"${day%-*}\""), file.path(root, "bin", "date"))
   Sys.chmod(file.path(root, "bin", "date"), "755")
   withr::local_path(file.path(root, "bin"), action = "prefix")
-  gh <- local_fake_gh(list("manifest.json" = "old manifest", "incoming-cran-subjects.db.part" = "whole database"))
+  gh <- local_fake_gh(c(RELEASED["manifest.json"], leftover("cran-subjects.db", "whole database")))
   r <- run_step("Keep the month's snapshot release", root)
   expect_identical(r$status, 0L)
   calls <- gh$calls()
+  # First this month's, then its publish, and last the month before: should that one need a person,
+  # this month still has its snapshot.
   expect_identical(grep("/releases/tags/", calls, value = TRUE),
-                   sprintf("api -i repos/%s/releases/tags/snapshot-2026-%s --jq .id", PUB_REPO, c("11", "12")))
+                   sprintf("api -i repos/%s/releases/tags/snapshot-2026-%s --jq .id", PUB_REPO, c("12", "12", "11")))
   expect_lt(grep("-X PATCH .* -f name=cran-subjects.db$", calls)[1], grep("^release upload ", calls)[1])
   expect_identical(uploads(calls), c("cran-subjects.db", "manifest.json", "classifications.json"))
   expect_true(all(grepl("^release upload snapshot-2026-12 ", grep("^release upload", calls, value = TRUE))))

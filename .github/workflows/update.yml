@@ -125,6 +125,8 @@ jobs:
         env:
           # A missing description must not cost the day; test.yml fails on it.
           SKIP_DICTIONARY_TEST: "true"
+          # Nor must a test of the publishing that a new runner image breaks.
+          SKIP_PUBLISH_TESTS: "true"
         run: Rscript tests/testthat.R
       # Naming setup may fail: without llama-cli or the model the run goes on without naming.
       - name: Install llama.cpp
@@ -207,9 +209,8 @@ jobs:
           set -euo pipefail
           # Each month keeps its last state, so any month can be restored.
           month="snapshot-$(date -u +%Y-%m)"
-          # What the run of the day before left undone there: on the 1st, in the
-          # month that has ended, which no run writes to again.
-          Rscript scripts/publish.R --finish "snapshot-$(date -u -d yesterday +%Y-%m)"
+          # What an earlier run left undone there.
+          Rscript scripts/publish.R --finish "$month"
           cp classifications/subjects.json out/classifications.json
           if ! gh release view "$month" >/dev/null 2>&1; then
             gh release create "$month" --title "CRAN Subjects $(date -u +%Y-%m)" \
@@ -217,6 +218,9 @@ jobs:
           fi
           Rscript scripts/publish.R out "$month" cran-subjects.db manifest.json classifications.json
           gh release edit "$month" --notes-file out/release-notes.md
+          # In the first week also in the month before, which no run writes to
+          # again. Last, so that this month has its snapshot whatever is there.
+          Rscript scripts/publish.R --finish "snapshot-$(date -u -d '7 days ago' +%Y-%m)"
 
   keepalive:
     # GitHub disables a public repository's scheduled workflows after 60 days
