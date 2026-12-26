@@ -107,3 +107,12 @@ test_that("no release asset is deleted before its replacement is on the release"
   current <- workflow_step(txt, "Publish to the \"current\" release")
   expect_match(current, "\n          Rscript scripts/publish.R out\n", fixed = TRUE)
 })
+
+test_that("a missing description fails a pull request and not the scheduled run", {
+  expect_match(workflow_step(workflow_text(), "Run unit tests"),
+               '\n          SKIP_DICTIONARY_TEST: "true"\n', fixed = TRUE)
+  test_yml <- workflow_text("test.yml")
+  expect_match(test_yml, "\n  pull_request:", fixed = TRUE)
+  expect_match(workflow_step(test_yml, "Run unit tests"), "run: Rscript tests/testthat.R", fixed = TRUE)
+  expect_no_match(test_yml, "SKIP_DICTIONARY_TEST:", fixed = TRUE)
+})

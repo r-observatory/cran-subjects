@@ -20,6 +20,7 @@ if (!exists("read_state", mode = "function")) {
     source(file.path(.script_dir, .f))
   }
 }
+if (!exists("read_dictionary", mode = "function")) source(file.path(.script_dir, "dictionary.R"))
 
 PUBLISHED <- c("named", "judged")
 
@@ -56,7 +57,8 @@ typed <- function(df, table) {
 }
 
 run_update <- function(io, out_dir, mode = c("weekly", "daily"), classifications_path = repo_path(CLASSIFICATIONS_PATH),
-                       settings = default_settings()) {
+                       settings = default_settings(),
+                       dictionary_csv = file.path(.script_dir, "..", "dictionary.csv")) {
   mode <- match.arg(mode)
   say <- if (is.function(io$log)) io$log else function(msg) invisible(NULL)
   clock <- new.env()
@@ -110,6 +112,15 @@ run_update <- function(io, out_dir, mode = c("weekly", "daily"), classifications
   dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
   db_path <- file.path(out_dir, DB_FILENAME)
   export_db(db_path, tables[STATE_TABLES])
+  # What each table and column means, from dictionary.csv. A fault in that file costs the day its
+  # descriptions, not its release. The next run does not read the table back.
+  tryCatch({
+    dictionary <- read_dictionary(dictionary_csv)
+    con <- DBI::dbConnect(RSQLite::SQLite(), db_path)
+    tryCatch(write_dictionary(con, dictionary), finally = DBI::dbDisconnect(con))
+  }, error = function(e) {
+    cat("::warning::data_dictionary not written: ", conditionMessage(e), "\n", sep = "")
+  })
   write_manifest(file.path(out_dir, MANIFEST_FILENAME), summary_integrity_core(db_path, complete = TRUE))
   tick("export")
   say(sprintf("%s run: %d packages, %d subjects published, %d held, %d naming calls, %d collections",

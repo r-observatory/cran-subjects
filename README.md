@@ -64,7 +64,7 @@ The database is about 9 MB and not compressed. For CRAN's data together with the
 
 ## What to know before you use it
 
-- Use only subjects whose `status` is `named` or `judged`. The `held` ones wait for a classification, and the `retired` ones are kept for their `redirect_to`, the `subject_id` that took over.
+- Use only subjects whose `status` is `named` or `judged`. The `held` ones are set aside; `held_reason` says why. The `retired` ones are kept for their `redirect_to`, the `subject_id` that took over.
 - `subject_members` keeps former members. For the members now, use `"left" IS NULL`.
 - `size` counts the current members for which the subject is the main one (`is_primary = 1`). A count of all current members is higher, since a package can be in more than one subject.
 - Not every package is in a subject: 24,975 of the 26,197 on CRAN were in a published one on 2026-12-24.
@@ -81,15 +81,16 @@ A run starts every day at 05:30 UTC, places new packages and replaces the files 
 
 - `subjects` - one row per subject (key `subject_id`): `subject_id`, `slug`, `name`, `description`, `status`, `held_reason`, `named_by`, `named_at`, `classification_at`, `first_seen`, `last_seen`, `redirect_to`, `size`. The status is `held`, `named`, `judged` or `retired`, and only `named` and `judged` rows are published. A slug never changes once published, and a retired subject keeps its row with `redirect_to` pointing at the subject that took most of its members.
 - `subject_members` - one row per package in a subject (key `subject_id`, `package`): `subject_id`, `package`, `is_core`, `is_primary`, `reason_kind`, `reason_value`, `joined`, `left`. A package can sit in more than one subject, and `is_primary` marks its main one. `reason_kind` and `reason_value` hold the plain fact behind the placement. Former members are kept with a `left` date.
-- `subject_name_basis` - the packages a subject's name was written from: `subject_id`, `package`.
+- `subject_name_basis` - the packages a subject held when it was named or last classified: `subject_id`, `package`.
 - `subject_task_views` - the task views that overlap a subject: `subject_id`, `view`, `in_common`.
 - `collections` - one row per collection (key `collection_id`): `collection_id`, `slug`, `kind`, `package`, `github_owner`, `title`, `description`, `maintainer`, `first_seen`, `last_seen`, `status`. The kind is `package` or `organization`, and the status is `active` or `gone`.
 - `collection_members` - the packages that count as members (key `collection_id`, `package`): `collection_id`, `package`, `tier`, `attached`. The tier is `installed` for packages the collection package installs and `organization` for the other CRAN packages of its GitHub organization.
 - `collection_mentions` - packages that name a collection without being members: `collection_id`, `package`, `source`.
-- `seen_packages` - the first day each package was seen: `package`, `first_seen`.
+- `seen_packages` - the first day each package now on CRAN was seen: `package`, `first_seen`. A package that leaves CRAN loses its row.
 - `pipeline_runs` - one row per run: `run_at`, `mode`, `n_packages`, `n_subjects_published`, `n_held`, `n_named_calls`, `n_collections`.
 - `weekly_clusters` - the cluster each package fell in on the last weekly run, before any classification: `package`, `cluster`. The next weekly run starts its clustering from them.
 - `subject_cluster_basis` - the cluster each subject sat in when it was last classified or formed: `subject_id`, `package`. A judged subject whose cluster this week overlaps it less than 0.7 has drifted and waits for the next classification.
+- `data_dictionary` - what each table and column means.
 
 ## Running
 
