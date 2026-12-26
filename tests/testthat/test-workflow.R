@@ -105,7 +105,60 @@ test_that("no release asset is deleted before its replacement is on the release"
     expect_match(block, "GH_REPO: ${{ github.repository }}", fixed = TRUE, info = step)
   }
   current <- workflow_step(txt, "Publish to the \"current\" release")
-  expect_match(current, "\n          Rscript scripts/publish.R out\n", fixed = TRUE)
+  expect_match(current, "\n          Rscript scripts/publish.R out current cran-subjects.db manifest.json\n",
+               fixed = TRUE)
+})
+
+# The two publish steps as GitHub runs them, against the fake release of helper-publish.R.
+RELEASED <- list("cran-subjects.db" = "old database", "manifest.json" = "old manifest")
+subjects_checkout <- function(env = parent.frame()) {
+  root <- local_checkout(list("cran-subjects.db" = "new database", "manifest.json" = "new manifest",
+                              "release-notes.md" = "notes"), env = env)
+  dir.create(file.path(root, "classifications"))
+  writeLines("{}", file.path(root, "classifications", "subjects.json"))
+  root
+}
+
+test_that("the database goes up before the manifest, and then the notes", {
+  gh <- local_fake_gh(RELEASED)
+  r <- run_step("Publish to the \"current\" release", subjects_checkout())
+  expect_identical(r$status, 0L)
+  expect_identical(uploads(gh$calls()), c("cran-subjects.db", "manifest.json"))
+  expect_setequal(gh$names(), names(RELEASED))
+  expect_equal(gh$text("cran-subjects.db"), "new database")
+  expect_equal(utils::tail(gh$calls(), 1L), "release edit current --notes-file out/release-notes.md")
+})
+
+test_that("an upload that fails leaves the old database on the release and fails the job", {
+  gh <- local_fake_gh(RELEASED, fail = "upload")
+  r <- run_step("Publish to the \"current\" release", subjects_checkout())
+  expect_gt(r$status, 0L)
+  expect_setequal(gh$names(), names(RELEASED))
+  expect_equal(gh$text("cran-subjects.db"), "old database")
+  expect_length(grep("^release edit", gh$calls()), 0L)
+})
+
+# A snapshot is written every day of its month, and never again after. What the run of the last day
+# left undone there is for the run of the 1st to finish.
+test_that("the snapshot step first finishes what the run of the day before left undone", {
+  root <- subjects_checkout()
+  dir.create(file.path(root, "bin"))
+  writeLines(c("#!/bin/sh",
+               "case \"$*\" in *yesterday*) day=2026-11-30 ;; *) day=2026-12-01 ;; esac",
+               "echo \"${day%-*}\""), file.path(root, "bin", "date"))
+  Sys.chmod(file.path(root, "bin", "date"), "755")
+  withr::local_path(file.path(root, "bin"), action = "prefix")
+  gh <- local_fake_gh(list("manifest.json" = "old manifest", "incoming-cran-subjects.db.part" = "whole database"))
+  r <- run_step("Keep the month's snapshot release", root)
+  expect_identical(r$status, 0L)
+  calls <- gh$calls()
+  expect_identical(grep("/releases/tags/", calls, value = TRUE),
+                   sprintf("api -i repos/%s/releases/tags/snapshot-2026-%s --jq .id", PUB_REPO, c("11", "12")))
+  expect_lt(grep("-X PATCH .* -f name=cran-subjects.db$", calls)[1], grep("^release upload ", calls)[1])
+  expect_identical(uploads(calls), c("cran-subjects.db", "manifest.json", "classifications.json"))
+  expect_true(all(grepl("^release upload snapshot-2026-12 ", grep("^release upload", calls, value = TRUE))))
+  expect_setequal(gh$names(), c(names(RELEASED), "classifications.json"))
+  expect_equal(gh$text("cran-subjects.db"), "new database")
 })
 
 test_that("a missing description fails a pull request and not the scheduled run", {
