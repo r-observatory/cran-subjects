@@ -200,17 +200,20 @@ test_that("parse_cli reads the flags and rejects unknown ones", {
 
 test_that("default_io reads the previous state fail-closed", {
   dir <- withr::local_tempdir()
-  fake_gh <- function(view_status, view_out = "", dl_status = 0L, bytes = 10L) function(args) {
-    if (args[2] == "view") return(list(status = view_status, output = view_out))
+  fake_gh <- function(http, view_out = "release not found", dl_status = 0L, bytes = 10L) function(args) {
+    if (args[1] == "api") return(list(status = as.integer(http != "200"), output = paste0("HTTP/2.0 ", http, "\n\n{}")))
+    if (args[2] == "view") return(list(status = as.integer(view_out != "a draft"), output = view_out))
     if (dl_status == 0L) writeBin(as.raw(seq_len(bytes) %% 256), file.path(gsub("^'|'$", "", args[which(args == "--dir") + 1L]), "cran-subjects.db"))
     list(status = dl_status, output = if (dl_status == 0L) "" else "HTTP 502")
   }
-  prev <- function(gh) default_io(list(), gh)$fetch_previous(dir)
-  expect_null(prev(fake_gh(1L, "release not found")))
-  expect_error(prev(fake_gh(1L, "HTTP 401: Bad credentials")), "look up")
-  expect_error(prev(fake_gh(0L, dl_status = 1L)), "could not download")
-  expect_error(prev(fake_gh(0L, bytes = 0L)), "empty")
-  expect_equal(prev(fake_gh(0L)), file.path(dir, "cran-subjects.db"))
+  prev <- function(gh) default_io(list(), gh, wait = 0)$fetch_previous(dir)
+  expect_null(prev(fake_gh("404")))
+  # gh release view prints "release not found" also when only its first request failed.
+  for (http in c("401", "403", "502")) expect_error(prev(fake_gh(http)), "could not tell whether")
+  expect_error(prev(fake_gh("200", dl_status = 1L)), "could not download")
+  expect_error(prev(fake_gh("200", bytes = 0L)), "empty")
+  expect_equal(prev(fake_gh("200")), file.path(dir, "cran-subjects.db"))
+  expect_equal(prev(fake_gh("404", "a draft")), file.path(dir, "cran-subjects.db"))
   expect_null(default_io(list(previous = "none"))$fetch_previous(dir))
   expect_error(default_io(list(previous = file.path(dir, "gone.db")))$fetch_previous(dir), "previous state")
   expect_equal(default_io(list(input = file.path(dir, "cran-subjects.db")))$fetch_input(dir),
